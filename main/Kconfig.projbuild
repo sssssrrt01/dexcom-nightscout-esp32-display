@@ -1,0 +1,275 @@
+menu "Nightscout ESP32 Display Configuration"
+
+    menu "Wi-Fi & Time Sync"
+        config NS_WIFI_SSID
+            string "Wi-Fi SSID"
+            default "YOUR_WIFI_SSID"
+            help
+                2.4 GHz Wi-Fi network SSID for the ESP32 to join.
+
+        config NS_WIFI_PASSWORD
+            string "Wi-Fi Password"
+            default "YOUR_WIFI_PASSWORD"
+            help
+                Wi-Fi password (WPA2/WPA3). Leave empty for an open network.
+
+        config NS_WIFI_MAX_RETRY
+            int "Initial connection retry limit (0 = unlimited)"
+            default 10
+            range 0 100
+            help
+                Number of rapid retries during initial Wi-Fi startup before backing off
+                and continuing reconnect attempts in the background.
+
+        config NS_SNTP_SERVER
+            string "SNTP Server"
+            default "pool.ntp.org"
+            help
+                NTP server used to synchronize UTC time for TLS certificate validation
+                and CGM reading age calculation.
+    endmenu
+
+    menu "Nightscout API"
+        config NS_BASE_URL
+            string "Nightscout Base URL"
+            default "https://your-nightscout-site.herokuapp.com"
+            help
+                Base URL of your Nightscout instance (without a trailing slash).
+                Example: https://my-cgm.up.railway.app
+
+        choice NS_AUTH_MODE
+            prompt "Nightscout Authentication Mode"
+            default NS_AUTH_TOKEN
+            help
+                Select how the ESP32 authenticates requests to Nightscout.
+                Token-based read-only access tokens created in Nightscout Admin are recommended.
+
+            config NS_AUTH_NONE
+                bool "None (public Nightscout site)"
+
+            config NS_AUTH_TOKEN
+                bool "Access Token (?token=...)"
+
+            config NS_AUTH_API_SECRET
+                bool "API Secret (SHA-1 api-secret HTTP header)"
+        endchoice
+
+        config NS_API_TOKEN
+            string "Nightscout Read Token"
+            depends on NS_AUTH_TOKEN
+            default ""
+            help
+                Subject access token created in Nightscout (/admin) with 'readable' role.
+
+        config NS_API_SECRET
+            string "Nightscout API_SECRET (plain text)"
+            depends on NS_AUTH_API_SECRET
+            default ""
+            help
+                Plain-text Nightscout API_SECRET. The firmware hashes it with SHA-1
+                before sending it in the 'api-secret' HTTP header.
+
+        config NS_POLL_INTERVAL_SEC
+            int "Polling interval (seconds)"
+            default 60
+            range 15 3600
+            help
+                How often to fetch new CGM entries from Nightscout. Dexcom updates every 5 minutes (300s),
+                so 60s balances freshness with low API traffic.
+
+        config NS_HISTORY_COUNT
+            int "History entries to fetch (for chart & delta)"
+            default 24
+            range 6 48
+            help
+                Number of recent SGV entries requested via ?count=N. At 5-minute Dexcom intervals,
+                24 entries cover ~2 hours of glucose history.
+
+        config NS_FETCH_STATUS_AT_BOOT
+            bool "Sync units and thresholds from /api/v1/status.json on startup"
+            default y
+            help
+                Fetch Nightscout server settings once on startup to automatically detect
+                mg/dL vs mmol/L (when unit mode is Auto) and BG target thresholds.
+    endmenu
+
+    menu "Glucose Units & Thresholds"
+        choice NS_UNIT_MODE
+            prompt "Display Glucose Units"
+            default NS_UNIT_AUTO
+            help
+                Choose how glucose values and deltas are formatted on screen.
+                Nightscout SGV entries are always returned in mg/dL and converted locally for mmol/L.
+
+            config NS_UNIT_AUTO
+                bool "Auto from Nightscout status.json (fallback mg/dL)"
+
+            config NS_UNIT_MGDL
+                bool "mg/dL (US)"
+
+            config NS_UNIT_MMOLL
+                bool "mmol/L (International)"
+        endchoice
+
+        config NS_BG_URGENT_LOW_MGDL
+            int "Urgent Low threshold (mg/dL)"
+            default 55
+            range 30 100
+            help
+                Readings at or below this value are highlighted as urgent low (red).
+
+        config NS_BG_LOW_MGDL
+            int "Low threshold (mg/dL)"
+            default 70
+            range 40 120
+            help
+                Readings below this value (and above urgent low) are highlighted as low (amber/red).
+
+        config NS_BG_HIGH_MGDL
+            int "High threshold (mg/dL)"
+            default 180
+            range 120 350
+            help
+                Readings above this value are highlighted as high (amber).
+
+        config NS_BG_URGENT_HIGH_MGDL
+            int "Urgent High threshold (mg/dL)"
+            default 250
+            range 150 450
+            help
+                Readings at or above this value are highlighted as urgent high (red).
+
+        config NS_STALE_AFTER_MIN
+            int "Mark reading stale after (minutes)"
+            default 10
+            range 5 60
+            help
+                Show a stale warning indicator when the latest CGM reading is older than this many minutes.
+    endmenu
+
+    menu "Display Hardware (esp_lcd + LVGL)"
+        choice NS_BOARD_PRESET
+            prompt "Display Board Preset"
+            default NS_BOARD_CYD_ILI9341
+            help
+                Select a preconfigured ESP32 TFT board pinout or choose Custom to enter your own GPIOs.
+
+            config NS_BOARD_CYD_ILI9341
+                bool "ESP32-2432S028R 'Cheap Yellow Display' (ILI9341, 320x240 landscape)"
+
+            config NS_BOARD_CYD_ST7789
+                bool "ESP32-2432S028R Dual-USB Variant (ST7789, 320x240 landscape)"
+
+            config NS_BOARD_TTGO_TDISPLAY
+                bool "LilyGO TTGO T-Display ESP32 (ST7789, 240x135 landscape)"
+
+            config NS_BOARD_CUSTOM
+                bool "Custom SPI TFT Display"
+        endchoice
+
+        config NS_LCD_BRIGHTNESS_PCT
+            int "Backlight brightness (%)"
+            default 85
+            range 10 100
+            help
+                Initial backlight duty cycle percentage (when backlight GPIO is connected).
+
+        menu "Custom SPI TFT Settings"
+            depends on NS_BOARD_CUSTOM
+
+            choice NS_LCD_CONTROLLER
+                prompt "LCD Controller"
+                default NS_LCD_CTRL_ILI9341
+
+                config NS_LCD_CTRL_ILI9341
+                    bool "ILI9341"
+
+                config NS_LCD_CTRL_ST7789
+                    bool "ST7789"
+            endchoice
+
+            config NS_LCD_H_RES
+                int "Horizontal resolution (pixels)"
+                default 320
+                range 64 800
+
+            config NS_LCD_V_RES
+                int "Vertical resolution (pixels)"
+                default 240
+                range 64 800
+
+            config NS_LCD_SPI_CLK_MHZ
+                int "SPI pixel clock (MHz)"
+                default 40
+                range 5 80
+
+            config NS_LCD_PIN_SCLK
+                int "SPI SCLK GPIO"
+                default 14
+
+            config NS_LCD_PIN_MOSI
+                int "SPI MOSI GPIO"
+                default 13
+
+            config NS_LCD_PIN_MISO
+                int "SPI MISO GPIO (-1 if unused)"
+                default -1
+
+            config NS_LCD_PIN_CS
+                int "LCD CS GPIO (-1 if tied low)"
+                default 15
+
+            config NS_LCD_PIN_DC
+                int "LCD DC (RS) GPIO"
+                default 2
+
+            config NS_LCD_PIN_RST
+                int "LCD RST GPIO (-1 if tied to EN)"
+                default -1
+
+            config NS_LCD_PIN_BL
+                int "Backlight GPIO (-1 if always on)"
+                default 21
+
+            config NS_LCD_BL_ACTIVE_HIGH
+                bool "Backlight is active-high"
+                default y
+
+            config NS_LCD_SWAP_XY
+                bool "Swap X/Y axes (landscape vs portrait)"
+                default y
+
+            config NS_LCD_MIRROR_X
+                bool "Mirror X axis"
+                default n
+
+            config NS_LCD_MIRROR_Y
+                bool "Mirror Y axis"
+                default y
+
+            config NS_LCD_INVERT_COLOR
+                bool "Invert panel colors"
+                default n
+
+            config NS_LCD_BGR_ORDER
+                bool "Use BGR color element order (instead of RGB)"
+                default y
+
+            config NS_LCD_SWAP_BYTES
+                bool "Swap RGB565 high/low bytes for SPI endianness"
+                default y
+
+            config NS_LCD_X_GAP
+                int "Panel X gap offset (pixels)"
+                default 0
+                range 0 256
+
+            config NS_LCD_Y_GAP
+                int "Panel Y gap offset (pixels)"
+                default 0
+                range 0 256
+        endmenu
+    endmenu
+
+endmenu
+
